@@ -2,7 +2,12 @@
 
 Signatures are shown in **Kotlin** (package `com.btcmedusa.perseverus`), as UniFFI generates them. Swift is the same with Swift naming. The Rust names are the snake_case versions (`analyze_inputs`).
 
-Every method **blocks**: it does network I/O over Tor, and `analyzeInputs` also creates zero-knowledge proofs (about 0.5–1.5 s of CPU per matched funding transaction). Never call one on the UI thread; see [Threading](04-integration-guides.md#threading). Use **one `Perseverus` instance per data directory**. Its methods are safe to call from any thread; two instances on the same directory are not safe.
+Each method comes in two forms:
+
+- **Blocking**, as documented below (`analyzeInputs`). It does network I/O over Tor, and `analyzeInputs` also creates zero-knowledge proofs (about 0.5–1.5 s of CPU per matched funding transaction). Never call one on the UI thread; see [Threading](04-integration-guides.md#threading).
+- **Async**, the same name with `Async` added (`analyzeInputsAsync`), plus `connectAsync` and `checkTransportAsync`. See [Async API](#async-api).
+
+Use **one `Perseverus` instance per data directory**. Its methods are safe to call from any thread; two instances on the same directory are not safe.
 
 Contents:
 - [`Perseverus.connect`](#perseverusconnect)
@@ -10,6 +15,8 @@ Contents:
 - Buying tokens: [`buyTokens`](#buytokens), [`addPurchase`](#addpurchase), [`pendingPurchases`](#pendingpurchases), [`purchaseStatus`](#purchasestatus), [`redeem`](#redeem)
 - [`importPack`](#importpack)
 - [`analyzeInputs`](#analyzeinputs), [`forgetCachedGrades`](#forgetcachedgrades)
+- [Async API](#async-api)
+- [Custom transport](#custom-transport-perseverustransport), [`checkTransport`](#checktransport-test-your-transports-circuit-isolation)
 - [Types](#types)
 - [Errors: `PerseverusException`](#errors-perseverusexception)
 
@@ -388,7 +395,7 @@ The text before the `-` is only for your logs; treat the whole tag as an opaque 
 - Return the response for **every** HTTP status, including 4xx and 5xx; the SDK reads the server's error message from the body. Throw `TransportException.Failed(reason)` only when no response arrived (connection failed, circuit failed, timeout). The SDK reports that as `PerseverusException.Network`.
 - Respect `timeoutMs` (0 means your own default).
 
-`send` is called on the thread that called the SDK method. The SDK is blocking, so `send` may block too: `runBlocking { … }` inside it is fine. The SDK may call `send` from several threads at once. An unexpected exception thrown from `send` doesn't crash the SDK; it also becomes `PerseverusException.Network`.
+`send` is called on the thread that called a blocking SDK method, or on the SDK's own worker thread for an `…Async` method, never on your UI thread through the async API. `send` may block: `runBlocking { … }` inside it is fine. The SDK may call `send` from several threads at once. An unexpected exception thrown from `send` doesn't crash the SDK; it also becomes `PerseverusException.Network`.
 
 ### `checkTransport`: test your transport's circuit isolation
 
@@ -398,6 +405,8 @@ fun checkTransport(endpoint: String, transport: PerseverusTransport, circuits: U
 ```
 
 **What.** Sends two requests under each of `circuits` fresh tags (4 to 32; use 8) to the server's clearnet `https://` endpoint. For each request, `GET /v1/transport/exit` reports which Tor exit relay it arrived from. The function then compares the exits.
+
+**How long.** Up to 8 tags are checked at once, each on its own thread; a tag's two requests go one after the other. With 8 tags it takes about as long as building one circuit and making two requests over it, typically 10–20 s over Tor. Your `send` is called from up to 8 threads at the same time. `checkTransportAsync` is the `suspend` / `async` version.
 
 **Why.** Isolation is the one thing the SDK can't check by itself: only your Tor client decides which circuit a request uses. Run this before you ship, and whenever you change your Tor layer. A debug screen or an instrumented test is a good place for it.
 
@@ -414,6 +423,25 @@ fun checkTransport(endpoint: String, transport: PerseverusTransport, circuits: U
 **Errors.** `Unsupported` for a `.onion` endpoint: an onion service has no exit relay to compare, so the check needs the clearnet endpoint. `Network` if the transport couldn't send a request. `InvalidArgument` for `circuits` outside 4–32 or a clearnet `http://` endpoint.
 
 ---
+
+## Async API
+
+Every call that does network I/O or proving has an `Async` twin with the same arguments and result: `connectAsync(config)`, `currentMonthAsync()`, `tokenBalanceAsync()`, `listPacksAsync()`, `buyTokensAsync(…)`, `addPurchaseAsync(…)`, `pendingPurchasesAsync()`, `purchaseStatusAsync(…)`, `redeemAsync(…)`, `importPackAsync(…)`, `analyzeInputsAsync(…)`, `forgetCachedGradesAsync()` and `checkTransportAsync(…)`. In Kotlin they are `suspend` functions; in Swift, `async throws`.
+
+```kotlin
+// Any coroutine, any dispatcher, including Dispatchers.Main: no withContext needed.
+val medusa = connectAsync(config)
+val result = medusa.analyzeInputsAsync(inputs, AnalyzeOptions(decoysPerInput = 8u, chainTip = tip))
+```
+
+```swift
+let medusa = try await connectAsync(config: config)
+let result = try await medusa.analyzeInputsAsync(inputs: inputs, options: options)
+```
+
+Each async call runs the blocking call on a thread of the SDK's own and resumes your coroutine or task when it finishes, so the caller's thread is never blocked. Errors are thrown exactly as from the blocking version.
+
+**Cancellation stops the wait, not the work.** If you cancel the coroutine or task, the call still finishes in the background and its result is dropped. That keeps tokens and purchases consistent: a cancelled `analyzeInputsAsync` still caches the grades it paid for, so running it again spends no tokens on those coins. `connectAsync` is a top-level function rather than a constructor, so `connect` keeps its usual form.
 
 ## Types
 

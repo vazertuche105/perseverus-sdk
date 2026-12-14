@@ -4,10 +4,12 @@
 //! learn the privacy exposure of the inputs a transaction is about to spend —
 //! without telling the server which inputs they are.
 //!
-//! Exposed to Kotlin and Swift through UniFFI. Every method is **blocking**
-//! (it does network I/O and, for `analyze_inputs`, ~0.5–1 s of Groth16
-//! proving per matched funding transaction), so call it off the main thread
-//! (`Dispatchers.IO` on Android).
+//! Exposed to Kotlin and Swift through UniFFI. The plain methods are
+//! **blocking** (they do network I/O and, for `analyze_inputs`, ~0.5–1 s of
+//! Groth16 proving per matched funding transaction), so call them off the
+//! main thread (`Dispatchers.IO` on Android). Each one also has an `…_async`
+//! twin (Kotlin `suspend`, Swift `async`) that does that for you; see
+//! [`asynchronous`].
 //!
 //! ```kotlin
 //! val medusa = Perseverus.connect(Config(
@@ -25,6 +27,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod analyze;
+pub mod asynchronous;
 pub mod check;
 pub mod error;
 pub mod net;
@@ -53,6 +56,7 @@ pub fn min_decoys_per_input() -> u32 {
 }
 pub use error::PerseverusError;
 pub use net::{Header, PerseverusTransport, TransportError, TransportRequest, TransportResponse};
+pub use asynchronous::{check_transport_async, connect_async};
 pub use check::{check_transport, CircuitExits, TransportCheck, TransportVerdict};
 use net::{Circuit, Net};
 pub use report::{Finding, InputRef, PrivacyReport, Recommendation, ReportError, ReportStatus, Severity, SeverityCounts};

@@ -111,24 +111,31 @@ If `connect` throws `Network` (Tor not ready yet), `instance` stays `null` and t
 
 ## Threading
 
-Every SDK call blocks. On Android, wrap calls in `withContext(Dispatchers.IO)`; on iOS, use a background `Task` or `DispatchQueue`.
+Use the **async API**: every call has an `…Async` twin (`suspend` in Kotlin, `async` in Swift) that runs on the SDK's own thread, so you can call it from any coroutine or task, the main one included. See [Async API](03-sdk-reference.md#async-api).
 
 ```kotlin
-suspend fun <T> Medusa.io(block: (Perseverus) -> T): T = withContext(Dispatchers.IO) { block(get()) }
-
-// in a ViewModel
+// in a ViewModel: no withContext needed
 viewModelScope.launch {
-    val balance = medusa.io { it.tokenBalance() }
+    val balance = medusa.tokenBalanceAsync()
     _state.update { it.copy(balance = balance.toInt()) }
 }
 ```
+
+```swift
+Task { @MainActor in
+    let balance = try await medusa.tokenBalanceAsync()
+    self.balance = Int(balance)
+}
+```
+
+The blocking calls are still there. If you use them, wrap them in `withContext(Dispatchers.IO)` on Android, or a background `Task` or `DispatchQueue` on iOS.
 
 Typical durations over Tor:
 - `connect`, `tokenBalance`, `purchaseStatus`: about 1 s.
 - `redeem`: 1–3 s for a 100-token pack, longer for a yearly plan (1,300 tokens).
 - `analyzeInputs`: 3–20 s in our tests against production. Most of it is Tor: building fresh circuits (two per coin, built in parallel) and downloading the filters (about 50 KB per coin with 8 decoys). Each request also waits a random 0–1 s first, so a wallet's coins don't arrive at the server as one burst. Proving adds 0.5–1.5 s per matched funding transaction. More coins add mostly proving time: 20 coins take roughly 20–40 s, not 20 times one coin. Pass all of a transaction's inputs in one call (the SDK splits them by coin itself). Run it while the user reviews the transaction, not after they tap Send.
 
-Calls can't be cancelled mid-flight. If the user leaves the screen, let the call finish in the background and ignore the result. Don't abandon a `redeem`.
+Calls can't be stopped mid-flight. Cancelling an `…Async` call's coroutine or task stops your wait, and the call finishes in the background with its result dropped, so tokens and purchases stay consistent. A cancelled `redeemAsync` still completes: check `listPacks` (or call `redeem` again) before assuming it failed.
 
 ---
 

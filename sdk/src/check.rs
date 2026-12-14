@@ -23,6 +23,8 @@ const MIN_CIRCUITS: u32 = 4;
 const MAX_CIRCUITS: u32 = 32;
 /// Requests sent under each tag.
 const REQUESTS_PER_CIRCUIT: usize = 2;
+/// Tags checked at the same time.
+const PARALLEL_CIRCUITS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum TransportVerdict {
@@ -69,7 +71,10 @@ pub struct TransportCheck {
 /// `https://` address; a `.onion` has no exit relay to compare).
 ///
 /// Sends `circuits` × 2 requests (`circuits` between 4 and 32; 8 is a good
-/// choice). Blocking: Tor builds a circuit per tag, so it takes a while.
+/// choice). Up to 8 tags are checked at once, each on its own thread, so
+/// `transport.send` is called from several threads at the same time. With 8
+/// tags it takes about as long as building one circuit and making two
+/// requests over it. Blocking; `check_transport_async` is the async version.
 #[uniffi::export]
 pub fn check_transport(
     endpoint: String,
@@ -87,14 +92,37 @@ pub fn check_transport(
         return Err(not_available());
     }
 
-    let mut results = Vec::with_capacity(circuits as usize);
-    for _ in 0..circuits {
-        let tag = new_circuit_tag("check");
-        let mut exits = Vec::with_capacity(REQUESTS_PER_CIRCUIT);
-        for _ in 0..REQUESTS_PER_CIRCUIT {
-            exits.push(ask_exit(&*transport, &base, &tag)?);
+    // Tags are checked in parallel, up to PARALLEL_CIRCUITS at a time: Tor
+    // spends most of the time building each tag's circuit, so one after
+    // another took about 80 s for 8 tags. A tag's own requests stay in order,
+    // so its second request can reuse its circuit.
+    let tags: Vec<String> = (0..circuits).map(|_| new_circuit_tag("check")).collect();
+    let mut results = Vec::with_capacity(tags.len());
+    for batch in tags.chunks(PARALLEL_CIRCUITS) {
+        let answers: Vec<Result<CircuitExits, PerseverusError>> = std::thread::scope(|s| {
+            let handles: Vec<_> = batch
+                .iter()
+                .map(|tag| {
+                    let (transport, base) = (&transport, &base);
+                    s.spawn(move || -> Result<CircuitExits, PerseverusError> {
+                        let mut exits = Vec::with_capacity(REQUESTS_PER_CIRCUIT);
+                        for _ in 0..REQUESTS_PER_CIRCUIT {
+                            exits.push(ask_exit(&**transport, base, tag)?);
+                        }
+                        Ok(CircuitExits { circuit: tag.clone(), exits })
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join().unwrap_or_else(|_| Err(PerseverusError::Internal { reason: "a transport check thread panicked".into() }))
+                })
+                .collect()
+        });
+        for a in answers {
+            results.push(a?);
         }
-        results.push(CircuitExits { circuit: tag, exits });
     }
     Ok(judge(results))
 }

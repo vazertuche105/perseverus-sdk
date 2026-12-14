@@ -28,6 +28,9 @@ rustls = ["reqwest/rustls-tls", "perseverus-client-native/rustls"]
 perseverus-core = { path = "../core" }
 perseverus-client-native = { path = "../client-native" }
 uniffi = "0.28"
+# Async variants (asynchronous.rs): a oneshot to hand a worker thread's result
+# to the awaiting future. Already in the tree through reqwest.
+futures-channel = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true

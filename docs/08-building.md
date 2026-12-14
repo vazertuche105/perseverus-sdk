@@ -1,6 +1,40 @@
 # 8. Building for Android, iOS and desktop
 
-The SDK is a Rust library. Your app ships it as a native library plus generated bindings: Kotlin for Android and JVM, Swift for iOS. **Perseverus doesn't publish prebuilt binaries.** You build them from this repository, at a commit you choose, with the scripts below. The repository's CI runs the same scripts on every push, so they're kept working.
+The SDK is a Rust library. Your app ships it as a native library plus generated bindings: Kotlin for Android and JVM, Swift for iOS. You can use the **[prebuilt releases](#prebuilt-releases)**, or build them yourself from this repository at a commit you choose, with the scripts below. The repository's CI runs the same scripts on every push, so they're kept working.
+
+The SDK is one native library, `perseverus_sdk`. The protocol client inside it (`client-native`) is a plain Rust library linked into it, so there is no second native library to ship.
+
+## Prebuilt releases
+
+Every `v*` tag publishes a [GitHub release](https://github.com/vazertuche105/perseverus-sdk/releases) built by `.github/workflows/release.yml` with `scripts/release.sh`:
+
+| File | Contents |
+|---|---|
+| `perseverus-sdk-android-<tag>.zip` | `android/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libperseverus_sdk.so` and `android/kotlin/…/perseverus_sdk.kt` |
+| `perseverus-sdk-jvm-<tag>.zip` | `jvm/jna/{linux-x86-64,linux-aarch64,win32-x86-64,darwin-aarch64,darwin-x86-64}/` and the same Kotlin bindings |
+| `PerseverusSDKFFI.xcframework.zip` | iOS device (arm64) and simulator (arm64 + x86-64) |
+| `perseverus_sdk.swift` | Swift bindings for the XCFramework |
+| `PerseverusSDK-swiftpm.zip` | The XCFramework and Swift bindings as a local Swift package (`PerseverusSDK`) |
+| `perseverus_sdk.kt` | Kotlin bindings (Android and JVM) |
+| `pk.bin` | The spend circuit's proving key |
+| `SHA256SUMS` | SHA-256 of every file above |
+
+**Stripped.** The libraries carry no debug info. Bindings are generated from an unstripped build before stripping, since UniFFI reads its metadata from the library, so you never need to generate bindings from a shipped library.
+
+**Android 16 KB pages.** The Android libraries are linked with 16 KB page alignment, which Google Play requires for apps targeting Android 15 and later.
+
+**Desktop.** The `jna/` folder uses the folder names JNA looks for, so it can go into a JVM module's resources as it is (Blueberry's `src/jvmMain/resources/`).
+
+**iOS.** Unzip `PerseverusSDK-swiftpm.zip` and add it in Xcode with **File → Add Package Dependencies → Add Local**, or `.package(path: "PerseverusSDK")` in another package; then `import PerseverusSDK`. Or drag in the XCFramework and add `perseverus_sdk.swift` to your target yourself.
+
+**Checking a release.** Releases are built with a pinned Rust version (`RUST_TOOLCHAIN` in the workflow) and with build paths remapped. To check one, run the same script at the release's tag, with that Rust version, on the same platform, and compare `sha256sum` with `SHA256SUMS`:
+
+```bash
+git checkout v0.2.0
+rustup toolchain install 1.100.1 && rustup override set 1.100.1
+scripts/release.sh linux /tmp/check      # or android, macos, ios, windows
+sha256sum /tmp/check/jna/linux-x86-64/libperseverus_sdk.so
+```
 
 The library has no OpenSSL dependency. Production traffic is plain HTTP inside the Tor onion service, which Tor encrypts end to end. The HTTP client is built with `rustls` (pure-Rust TLS, on by default) because its SOCKS support, which Tor needs, only works with a TLS backend compiled in. The only native toolchains you need are the Android NDK or Xcode.
 
@@ -30,10 +64,11 @@ build/android/kotlin/com/btcmedusa/perseverus/perseverus_sdk.kt
 **Add to your app module:**
 1. Copy `jniLibs/*` into `src/main/jniLibs/`. Drop ABIs you don't ship; `x86_64` is only for emulators.
 2. Add `perseverus_sdk.kt` to your Kotlin sources. Either regenerate it in your build, or commit it next to the pinned SDK commit.
-3. Add JNA, which UniFFI's Kotlin code uses to call the library. Use the `aar` artifact on Android:
+3. Add JNA, which UniFFI's Kotlin code uses to call the library (use the `aar` artifact on Android), and kotlinx.coroutines, which the async (`suspend`) functions use:
    ```kotlin
    dependencies {
        implementation("net.java.dev.jna:jna:5.17.0@aar")
+       implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
    }
    ```
 4. If you use R8/ProGuard, keep JNA and the bindings:
@@ -87,7 +122,7 @@ cargo run -p perseverus-sdk --features bindgen --bin uniffi-bindgen -- \
   generate --library target/release/libperseverus_sdk.so --language kotlin --out-dir bindings/kotlin
 ```
 
-On macOS the library is `libperseverus_sdk.dylib`. Put it on `jna.library.path` and use `net.java.dev.jna:jna:5.17.0`. `sdk/examples/kotlin-jvm` does all of this through Gradle.
+On macOS the library is `libperseverus_sdk.dylib`. Put it on `jna.library.path` and use `net.java.dev.jna:jna:5.17.0` and `org.jetbrains.kotlinx:kotlinx-coroutines-core`. `sdk/examples/kotlin-jvm` does all of this through Gradle.
 
 ## https endpoints
 

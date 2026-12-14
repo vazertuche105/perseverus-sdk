@@ -31,6 +31,9 @@
 //!
 //! The module is compiled only when `--features jni` is on, so plain
 //! `cargo build` still works on machines without a JDK on path.
+//!
+//! The crate is a plain Rust library; build the JNI library with
+//! `cargo rustc --release -p perseverus-client-native --features jni --crate-type cdylib`.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;

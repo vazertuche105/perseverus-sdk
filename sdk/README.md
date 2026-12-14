@@ -59,7 +59,7 @@ The generated bindings (`com.btcmedusa.perseverus`, about 3k lines) are gitignor
 ## Not done yet
 
 - BTC silent-payment purchase through the SDK (the server endpoint exists: `btc_code` on `/v1/tokens/redeem`).
-- A progress callback for the UI, and async variants.
+- A progress callback for the UI.
 - Redeem retries survive a dropped connection within one call (Idempotency-Key), but not an app restart mid-redeem.
 
 Full developer documentation is in [`../docs/`](../docs/README.md).

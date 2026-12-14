@@ -42,7 +42,7 @@ BTC Medusa tells a wallet how exposed its coins are to chain analysis, using fin
 4. ~~**Privacy fix:** stop sending `pack_id` on the spend circuit.~~ Done 2026-10-15. The SDK downloads `GET /v1/revocation/list` and builds non-inclusion proofs on the device; revoked packs are detected locally (`PackInfo.revoked`). This also fixed the revocation tree in `core/src/smt.rs`, which walked the key bits in the opposite order to the circuit, so after the first revocation every spend proof failed.
 5. ~~**Dev plan for integrators.**~~ Done 2026-10-20: `Plan.DEV`, 100 tokens over Lightning at a token price, sold only by servers that switch it on (`dev_plan` in `/v1/meta`).
 6. **v11 spend circuit and key rotation** (unlinkable spends). Implemented and tested on the `circuit-v11` branch; ships with a coordinated key rotation. See `docs/07-privacy-model.md`, Upcoming: v11.
-7. **SDK features:** BTC silent-payment purchase, a redeem retry that survives an app restart (persist the prepared blinded packs), a progress callback (`#[uniffi::export(with_foreign)]` trait), and async variants.
+7. **SDK features:** BTC silent-payment purchase, a redeem retry that survives an app restart (persist the prepared blinded packs), and a progress callback (`#[uniffi::export(with_foreign)]` trait). Async variants: done 2026-12-14 (`sdk/src/asynchronous.rs`).
 
 **Open questions for BlueWallet:** inputs as a PSBT or as outpoints plus heights (the SDK takes outpoints plus heights today); decoy default and bandwidth budget; which block range must have filters; payment methods at launch; how the SDK is published. (Licensing is settled: MIT, since 2026-11-05.)
 

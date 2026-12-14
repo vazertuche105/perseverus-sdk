@@ -5,9 +5,15 @@ edition.workspace = true
 license.workspace = true
 
 [lib]
-# rlib lets us pull the issuance client into integration tests + other
-# workspace crates; cdylib is for the future JNI surface.
-crate-type = ["rlib", "cdylib"]
+# A plain Rust library. Wallets link it through perseverus-sdk (one native
+# library, libperseverus_sdk). It used to be a cdylib as well, so every build
+# of the SDK also produced a stray libperseverus_client_native.so/.dylib that
+# build tools (cargo-ndk -o, for one) copied into apps.
+#
+# Sparrow's JNI library is built on request instead:
+#   cargo rustc --release -p perseverus-client-native --features jni --crate-type cdylib
+# → target/release/libperseverus_client_native.{dylib,so,dll}
+crate-type = ["rlib"]
 
 [dependencies]
 perseverus-core = { path = "../core" }

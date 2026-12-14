@@ -1,0 +1,132 @@
+name: Release
+
+# Push a tag like v0.2.0 to build every platform and publish a GitHub release
+# with prebuilt, stripped libraries, the bindings and SHA256SUMS.
+# A pull request that changes the release tooling, or "Run workflow"
+# (manual), builds and packages everything without publishing.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['scripts/release.sh', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned so anyone can rebuild a release with the same compiler and compare
+  # hashes (the same pin as Blueberry's scripts/perseverus-regen.sh).
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  build:
+    name: build (${{ matrix.platform }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { platform: android, os: ubuntu-latest }
+          - { platform: linux,   os: ubuntu-latest }
+          - { platform: linux,   os: ubuntu-24.04-arm }
+          - { platform: windows, os: windows-latest }
+          - { platform: macos,   os: macos-latest }
+          - { platform: ios,     os: macos-latest }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: cargo-ndk
+        if: matrix.platform == 'android'
+        run: cargo install cargo-ndk --locked
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          # The runner image provides the NDK path as a shell variable.
+          [ "${{ matrix.platform }}" = android ] && export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/release.sh ${{ matrix.platform }} dist 2>&1 | tee build.log || {
+            echo "::error title=release build failed::$(tail -n 40 build.log | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: release-*
+          path: parts
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$GITHUB_REF" == refs/tags/* ]] || TAG="dev-${GITHUB_SHA::7}"
+          mkdir -p out stage
+
+          # Every job that generated Kotlin bindings must have generated the same file.
+          kts=$(find parts -path '*/kotlin/com/btcmedusa/perseverus/perseverus_sdk.kt')
+          [ "$(sha256sum $kts | awk '{print $1}' | sort -u | wc -l)" -eq 1 ] || { sha256sum $kts; echo "Kotlin bindings differ between jobs"; exit 1; }
+          kt=$(echo "$kts" | head -1)
+
+          # Android: jniLibs/<abi>/libperseverus_sdk.so + the Kotlin bindings.
+          mkdir -p stage/android/kotlin/com/btcmedusa/perseverus
+          cp -R parts/release-android-*/android/jniLibs stage/android/
+          cp "$kt" stage/android/kotlin/com/btcmedusa/perseverus/
+
+          # Desktop JVM: jna/<prefix>/ for Linux x86-64 and aarch64, Windows x86-64,
+          # macOS arm64 and x86-64, + the same Kotlin bindings.
+          mkdir -p stage/jvm/jna stage/jvm/kotlin/com/btcmedusa/perseverus
+          for d in parts/release-*/jna; do cp -R "$d"/. stage/jvm/jna/; done
+          cp "$kt" stage/jvm/kotlin/com/btcmedusa/perseverus/
+          for p in linux-x86-64 linux-aarch64 win32-x86-64 darwin-aarch64 darwin-x86-64; do
+            [ -n "$(ls stage/jvm/jna/$p 2>/dev/null)" ] || { echo "missing desktop library for $p"; exit 1; }
+          done
+
+          (cd stage && zip -qr ../out/perseverus-sdk-android-$TAG.zip android && zip -qr ../out/perseverus-sdk-jvm-$TAG.zip jvm)
+          cp parts/release-ios-*/ios/PerseverusSDKFFI.xcframework.zip out/
+          cp parts/release-ios-*/ios/PerseverusSDK-swiftpm.zip out/
+          cp parts/release-ios-*/ios/perseverus_sdk.swift out/
+          cp "$kt" out/perseverus_sdk.kt
+          # The proving key the SDK expects (also in assets/circuit-v11).
+          cp assets/circuit-v11/pk.bin out/pk.bin
+          (cd out && sha256sum * > SHA256SUMS)
+          cat out/SHA256SUMS
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perseverus-sdk-${{ env.TAG }}
+          path: out
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cat > notes.md <<EOF
+          Prebuilt, stripped libraries for commit \`${GITHUB_SHA::12}\`, built by this repository's CI with Rust ${RUST_TOOLCHAIN}.
+          See [docs/08-building.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/08-building.md#prebuilt-releases) for what each file is and how to check it against your own build.
+
+          | File | What it is |
+          |---|---|
+          | \`perseverus-sdk-android-${TAG}.zip\` | \`jniLibs/\` for arm64-v8a, armeabi-v7a, x86_64 + Kotlin bindings |
+          | \`perseverus-sdk-jvm-${TAG}.zip\` | \`jna/\` for Linux x86-64/aarch64, Windows x86-64, macOS arm64/x86-64 + Kotlin bindings |
+          | \`PerseverusSDKFFI.xcframework.zip\` + \`perseverus_sdk.swift\` | iOS device + simulator (arm64 and x86-64) |
+          | \`PerseverusSDK-swiftpm.zip\` | The same as a local Swift package |
+          | \`perseverus_sdk.kt\` | Kotlin bindings (Android and JVM) |
+          | \`pk.bin\` | The spend circuit's proving key |
+          | \`SHA256SUMS\` | Hashes of everything above |
+          EOF
+          gh release create "$TAG" out/* --title "$TAG" --notes-file notes.md --verify-tag

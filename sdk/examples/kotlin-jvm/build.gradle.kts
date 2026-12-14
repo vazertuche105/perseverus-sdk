@@ -17,6 +17,8 @@ repositories { mavenCentral() }
 dependencies {
     // UniFFI's generated Kotlin talks to the native library through JNA.
     implementation("net.java.dev.jna:jna:5.17.0")
+    // The generated bindings' async (suspend) functions use kotlinx.coroutines.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     // Only for reading Sparrow's config in `import-sparrow`.
     implementation("com.google.code.gson:gson:2.11.0")
     // Only for showing Lightning invoices as a QR code in `buy-trial` / `buy-dev`.

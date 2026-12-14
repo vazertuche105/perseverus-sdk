@@ -64,10 +64,11 @@ build/android/kotlin/com/btcmedusa/perseverus/perseverus_sdk.kt
 **Add to your app module:**
 1. Copy `jniLibs/*` into `src/main/jniLibs/`. Drop ABIs you don't ship; `x86_64` is only for emulators.
 2. Add `perseverus_sdk.kt` to your Kotlin sources. Either regenerate it in your build, or commit it next to the pinned SDK commit.
-3. Add JNA, which UniFFI's Kotlin code uses to call the library. Use the `aar` artifact on Android:
+3. Add JNA, which UniFFI's Kotlin code uses to call the library (use the `aar` artifact on Android), and kotlinx.coroutines, which the async (`suspend`) functions use:
    ```kotlin
    dependencies {
        implementation("net.java.dev.jna:jna:5.17.0@aar")
+       implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
    }
    ```
 4. If you use R8/ProGuard, keep JNA and the bindings:
@@ -121,7 +122,7 @@ cargo run -p perseverus-sdk --features bindgen --bin uniffi-bindgen -- \
   generate --library target/release/libperseverus_sdk.so --language kotlin --out-dir bindings/kotlin
 ```
 
-On macOS the library is `libperseverus_sdk.dylib`. Put it on `jna.library.path` and use `net.java.dev.jna:jna:5.17.0`. `sdk/examples/kotlin-jvm` does all of this through Gradle.
+On macOS the library is `libperseverus_sdk.dylib`. Put it on `jna.library.path` and use `net.java.dev.jna:jna:5.17.0` and `org.jetbrains.kotlinx:kotlinx-coroutines-core`. `sdk/examples/kotlin-jvm` does all of this through Gradle.
 
 ## https endpoints
 

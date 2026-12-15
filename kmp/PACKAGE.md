@@ -81,6 +81,14 @@ kotlin {
 }
 ```
 
+And in `gradle.properties`, so the shared `nativeMain` code can see the
+cinterop (without it, compiling fails with "Unresolved reference
+'perseverus_sdk'"):
+
+```properties
+kotlin.mpp.enableCInteropCommonization=true
+```
+
 `nativeMain` is the default hierarchy's source set above `iosMain`, so the iOS
 code is shared by all three iOS targets. Keep your Android `jniLibs` and
 desktop JNA resources exactly as they are.

@@ -14,6 +14,10 @@
 #   ios       PerseverusSDKFFI.xcframework, Swift bindings and a ready Swift
 #             package (run on a Mac with Xcode)
 #   kotlin    the Kotlin bindings only (the same file for Android and JVM)
+#   kmp       Kotlin Multiplatform package: generated code for common, JVM,
+#             Android and Kotlin/Native, the cinterop header and .def, and a
+#             static library per iOS target (run on a Mac with Xcode;
+#             installs gobley-uniffi-bindgen if missing). kmp/ tests it.
 #
 # Bindings are generated from an unstripped build (UniFFI reads its metadata
 # from the library's symbols); the shipped libraries are then stripped.
@@ -21,7 +25,7 @@
 # that folder can be dropped into a JVM module's resources as it is.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PLATFORM="${1:?usage: scripts/release.sh <android|linux|windows|macos|ios|kotlin> [out-dir]}"
+PLATFORM="${1:?usage: scripts/release.sh <android|linux|windows|macos|ios|kmp|kotlin> [out-dir]}"
 OUT="$(mkdir -p "${2:-dist}" && cd "${2:-dist}" && pwd)"
 ROOT="$(pwd)"
 
@@ -139,6 +143,42 @@ SWIFT
   (cd "$OUT/ios" && ditto -c -k --sequesterRsrc --keepParent PerseverusSDKFFI.xcframework PerseverusSDKFFI.xcframework.zip)
   rm -rf "$work"
   test -s "$OUT/ios/perseverus_sdk.swift"
+  ;;
+
+kmp)
+  # The generator must match the SDK's UniFFI version (0.29): pinned.
+  GOBLEY_VERSION=0.3.7
+  if ! gobley-uniffi-bindgen --version 2>/dev/null | grep -q " $GOBLEY_VERSION$"; then
+    cargo install gobley-uniffi-bindgen --version "$GOBLEY_VERSION" --locked
+  fi
+  rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+  export IPHONEOS_DEPLOYMENT_TARGET=15.0
+  K="$OUT/kmp"
+  rm -rf "$K"; mkdir -p "$K/kotlin" "$K/cinterop/headers"
+  for t in aarch64-apple-ios:ios-arm64 aarch64-apple-ios-sim:ios-simulator-arm64 x86_64-apple-ios:ios-x64; do
+    target=${t%%:*}; dir=${t##*:}
+    cargo build --release -p perseverus-sdk --lib --target "$target"
+    mkdir -p "$K/ios/$dir"
+    cp "target/$target/release/libperseverus_sdk.a" "$K/ios/$dir/"
+    # Debug info only; the archive keeps the symbols Kotlin/Native links against.
+    strip -S "$K/ios/$dir/libperseverus_sdk.a"
+  done
+  # The generator reads UniFFI's metadata from a host build of the same code.
+  cargo build --release -p perseverus-sdk --lib
+  work="$(mktemp -d)"
+  gobley-uniffi-bindgen --library target/release/libperseverus_sdk.dylib --crate perseverus_sdk \
+    -c sdk/uniffi-kmp.toml -o "$work"
+  for set in commonMain jvmMain androidMain nativeMain; do
+    test -d "$work/$set/kotlin" || { echo "the generator wrote no $set" >&2; exit 1; }
+    cp -R "$work/$set/kotlin" "$K/kotlin/$set"
+  done
+  cp "$work/nativeInterop/cinterop/headers/perseverus_sdk/perseverus_sdk.h" "$K/cinterop/headers/"
+  cat > "$K/cinterop/perseverus_sdk.def" <<'DEF'
+headers = perseverus_sdk.h
+staticLibraries = libperseverus_sdk.a
+DEF
+  cp kmp/PACKAGE.md "$K/README.md"
+  rm -rf "$work"
   ;;
 
 *)

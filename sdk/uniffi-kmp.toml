@@ -1,0 +1,6 @@
+# Kotlin Multiplatform bindings (scripts/release.sh kmp, gobley-uniffi-bindgen).
+# Top-level keys: that generator reads the whole file, not a [bindings.kotlin] table.
+package_name = "com.btcmedusa.perseverus"
+cdylib_name = "perseverus_sdk"
+kotlin_multiplatform = true
+kotlin_targets = ["jvm", "android", "native"]

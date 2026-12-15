@@ -12,6 +12,7 @@ Every `v*` tag publishes a [GitHub release](https://github.com/vazertuche105/per
 |---|---|
 | `perseverus-sdk-android-<tag>.zip` | `android/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libperseverus_sdk.so` and `android/kotlin/…/perseverus_sdk.kt` |
 | `perseverus-sdk-jvm-<tag>.zip` | `jvm/jna/{linux-x86-64,linux-aarch64,win32-x86-64,darwin-aarch64,darwin-x86-64}/` and the same Kotlin bindings |
+| `perseverus-sdk-kmp-<tag>.zip` | Kotlin Multiplatform: generated code for `commonMain`, `jvmMain`, `androidMain` and `nativeMain`, the cinterop `.def` and header, and static libraries for `iosArm64`, `iosSimulatorArm64` and `iosX64`. See [Kotlin Multiplatform](#kotlin-multiplatform) |
 | `PerseverusSDKFFI.xcframework.zip` | iOS device (arm64) and simulator (arm64 + x86-64) |
 | `perseverus_sdk.swift` | Swift bindings for the XCFramework |
 | `PerseverusSDK-swiftpm.zip` | The XCFramework and Swift bindings as a local Swift package (`PerseverusSDK`) |
@@ -26,6 +27,17 @@ Every `v*` tag publishes a [GitHub release](https://github.com/vazertuche105/per
 **Desktop.** The `jna/` folder uses the folder names JNA looks for, so it can go into a JVM module's resources as it is (Blueberry's `src/jvmMain/resources/`).
 
 **iOS.** Unzip `PerseverusSDK-swiftpm.zip` and add it in Xcode with **File → Add Package Dependencies → Add Local**, or `.package(path: "PerseverusSDK")` in another package; then `import PerseverusSDK`. Or drag in the XCFramework and add `perseverus_sdk.swift` to your target yourself.
+
+## Kotlin Multiplatform
+
+For a Kotlin Multiplatform app whose wallet logic lives in shared Kotlin, `perseverus-sdk-kmp-<tag>.zip` gives iOS the same Kotlin API as Android and desktop: shared code calls `Perseverus`, the `…Async` functions and `PerseverusTransport` the same way on every platform, with no Swift glue. Its `README.md` has the Gradle setup to copy. The code is generated here with [gobley-uniffi-bindgen](https://github.com/gobley/gobley) (pinned in `scripts/release.sh`), so your build needs neither Rust nor Gobley.
+
+The repository's `kmp/` project is the reference setup, and the release workflow runs it on every release: it builds the package with Kotlin 2.4.10, Android Gradle Plugin 9.1.0 and Gradle 9.6.1, and runs `kmp/src/commonTest` on the JVM and on the iOS simulator. To run it yourself on a Mac:
+
+```bash
+scripts/release.sh kmp dist
+cd kmp && ./gradlew jvmTest iosSimulatorArm64Test assemble
+```
 
 **Checking a release.** Releases are built with a pinned Rust version (`RUST_TOOLCHAIN` in the workflow) and with build paths remapped. To check one, run the same script at the release's tag, with that Rust version, on the same platform, and compare `sha256sum` with `SHA256SUMS`:
 

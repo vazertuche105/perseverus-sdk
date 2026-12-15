@@ -14,6 +14,9 @@
 #   ios       PerseverusSDKFFI.xcframework, Swift bindings and a ready Swift
 #             package (run on a Mac with Xcode)
 #   kotlin    the Kotlin bindings only (the same file for Android and JVM)
+#   kmp       Kotlin Multiplatform bindings (common, Android, JVM, Kotlin/Native)
+#             plus iOS static libraries for iosArm64, iosSimulatorArm64 and
+#             iosX64 (run on a Mac; scripts/build-kmp.sh does the work)
 #
 # Bindings are generated from an unstripped build (UniFFI reads its metadata
 # from the library's symbols); the shipped libraries are then stripped.
@@ -21,7 +24,7 @@
 # that folder can be dropped into a JVM module's resources as it is.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PLATFORM="${1:?usage: scripts/release.sh <android|linux|windows|macos|ios|kotlin> [out-dir]}"
+PLATFORM="${1:?usage: scripts/release.sh <android|linux|windows|macos|ios|kotlin|kmp> [out-dir]}"
 OUT="$(mkdir -p "${2:-dist}" && cd "${2:-dist}" && pwd)"
 ROOT="$(pwd)"
 
@@ -139,6 +142,13 @@ SWIFT
   (cd "$OUT/ios" && ditto -c -k --sequesterRsrc --keepParent PerseverusSDKFFI.xcframework PerseverusSDKFFI.xcframework.zip)
   rm -rf "$work"
   test -s "$OUT/ios/perseverus_sdk.swift"
+  ;;
+
+kmp)
+  [ "$(uname)" = Darwin ] || { echo "kmp needs macOS (the iOS libraries need Xcode)" >&2; exit 1; }
+  scripts/build-kmp.sh "$OUT/kmp"
+  # Debug info only; static archives keep the symbols Kotlin/Native links against.
+  for t in iosArm64 iosSimulatorArm64 iosX64; do strip -S "$OUT/kmp/native/$t/libperseverus_sdk.a"; done
   ;;
 
 *)

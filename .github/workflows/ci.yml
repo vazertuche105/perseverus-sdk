@@ -53,6 +53,28 @@ jobs:
             exit 1
           }
 
+  # The Kotlin Multiplatform bindings (scripts/build-kmp.sh): the sample's
+  # common tests run on the JVM and on an iOS simulator through Kotlin/Native,
+  # and the device and Intel-simulator test binaries must link.
+  kotlin-multiplatform:
+    name: kotlin multiplatform (jvm + ios)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build and test
+        shell: bash
+        run: |
+          set -o pipefail
+          cd sdk/examples/kotlin-multiplatform
+          ./gradlew --no-daemon jvmTest iosSimulatorArm64Test linkDebugTestIosArm64 linkDebugTestIosX64 2>&1 | tee build.log || {
+            echo "::error title=kotlin multiplatform failed::$(tail -n 40 build.log | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"
+            exit 1
+          }
+
   # We don't publish mobile binaries; these jobs prove the integrator build
   # scripts in scripts/ (documented in docs/08-building.md) keep working.
   android:

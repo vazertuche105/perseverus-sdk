@@ -1,0 +1,8 @@
+# Config for the Kotlin Multiplatform bindings (scripts/build-kmp.sh), read by
+# gobley-uniffi-bindgen. Unlike uniffi.toml, its keys sit at the top level.
+# Same package and library name as the Kotlin/JVM bindings, so Android code
+# written against those compiles unchanged against these.
+package_name = "com.btcmedusa.perseverus"
+cdylib_name = "perseverus_sdk"
+kotlin_multiplatform = true
+kotlin_targets = ["jvm", "android", "native"]

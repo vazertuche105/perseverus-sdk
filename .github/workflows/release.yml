@@ -33,6 +33,7 @@ jobs:
           - { platform: windows, os: windows-latest }
           - { platform: macos,   os: macos-latest }
           - { platform: ios,     os: macos-latest }
+          - { platform: kmp,     os: macos-latest }
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -95,7 +96,15 @@ jobs:
             [ -n "$(ls stage/jvm/jna/$p 2>/dev/null)" ] || { echo "missing desktop library for $p"; exit 1; }
           done
 
-          (cd stage && zip -qr ../out/perseverus-sdk-android-$TAG.zip android && zip -qr ../out/perseverus-sdk-jvm-$TAG.zip jvm)
+          # Kotlin Multiplatform: generated sources, cinterop definition and
+          # header, iOS static libraries per Kotlin/Native target.
+          cp -R parts/release-kmp-*/kmp stage/kmp
+          for t in iosArm64 iosSimulatorArm64 iosX64; do
+            [ -s stage/kmp/native/$t/libperseverus_sdk.a ] || { echo "missing Kotlin/Native library for $t"; exit 1; }
+          done
+
+          (cd stage && zip -qr ../out/perseverus-sdk-android-$TAG.zip android && zip -qr ../out/perseverus-sdk-jvm-$TAG.zip jvm \
+            && zip -qr ../out/perseverus-sdk-kmp-$TAG.zip kmp)
           cp parts/release-ios-*/ios/PerseverusSDKFFI.xcframework.zip out/
           cp parts/release-ios-*/ios/PerseverusSDK-swiftpm.zip out/
           cp parts/release-ios-*/ios/perseverus_sdk.swift out/
@@ -125,6 +134,7 @@ jobs:
           | \`perseverus-sdk-jvm-${TAG}.zip\` | \`jna/\` for Linux x86-64/aarch64, Windows x86-64, macOS arm64/x86-64 + Kotlin bindings |
           | \`PerseverusSDKFFI.xcframework.zip\` + \`perseverus_sdk.swift\` | iOS device + simulator (arm64 and x86-64) |
           | \`PerseverusSDK-swiftpm.zip\` | The same as a local Swift package |
+          | \`perseverus-sdk-kmp-${TAG}.zip\` | Kotlin Multiplatform bindings (common, Android, JVM, Kotlin/Native) + iOS static libraries for iosArm64, iosSimulatorArm64, iosX64 |
           | \`perseverus_sdk.kt\` | Kotlin bindings (Android and JVM) |
           | \`pk.bin\` | The spend circuit's proving key |
           | \`SHA256SUMS\` | Hashes of everything above |

@@ -15,6 +15,7 @@ Every `v*` tag publishes a [GitHub release](https://github.com/vazertuche105/per
 | `PerseverusSDKFFI.xcframework.zip` | iOS device (arm64) and simulator (arm64 + x86-64) |
 | `perseverus_sdk.swift` | Swift bindings for the XCFramework |
 | `PerseverusSDK-swiftpm.zip` | The XCFramework and Swift bindings as a local Swift package (`PerseverusSDK`) |
+| `perseverus-sdk-kmp-<tag>.zip` | `kmp/`: Kotlin Multiplatform bindings for Android, JVM and iOS (Kotlin/Native), with iOS static libraries for `iosArm64`, `iosSimulatorArm64` and `iosX64`. See [Kotlin Multiplatform](#kotlin-multiplatform-blueberry) |
 | `perseverus_sdk.kt` | Kotlin bindings (Android and JVM) |
 | `pk.bin` | The spend circuit's proving key |
 | `SHA256SUMS` | SHA-256 of every file above |
@@ -32,7 +33,7 @@ Every `v*` tag publishes a [GitHub release](https://github.com/vazertuche105/per
 ```bash
 git checkout v0.2.0
 rustup toolchain install 1.100.1 && rustup override set 1.100.1
-scripts/release.sh linux /tmp/check      # or android, macos, ios, windows
+scripts/release.sh linux /tmp/check      # or android, macos, ios, kmp, windows
 sha256sum /tmp/check/jna/linux-x86-64/libperseverus_sdk.so
 ```
 
@@ -107,12 +108,117 @@ To run on an Intel-Mac simulator, add the `x86_64-apple-ios` target to the scrip
 
 ## Kotlin Multiplatform (Blueberry)
 
-UniFFI generates **Kotlin/JVM** code (for Android) and **Swift** code (for iOS), not Kotlin/Native. In a KMP app, the usual pattern is a small `expect`/`actual` interface:
-- `commonMain`: an interface with the calls you use, such as `analyzeInputs`, `buyTokens` and `redeem`, and plain data classes for results.
-- `androidMain`: implemented with the generated Kotlin bindings.
-- `iosMain`: implemented in Swift, or through a thin Swift wrapper exposed to Kotlin/Native.
+For a Kotlin Multiplatform app, the SDK has bindings that give **Android, desktop JVM and iOS the same Kotlin API**, in package `com.btcmedusa.perseverus`. On iOS they call the library from Kotlin/Native directly: no Swift, and no Gobley or Rust in your build. The code is generated ahead of time by [gobley-uniffi-bindgen](https://crates.io/crates/gobley-uniffi-bindgen) 0.2.0, the release built on the UniFFI version the SDK uses.
 
-Third-party generators that emit KMP bindings straight from UniFFI exist. They aren't tested with this SDK.
+It's the same API as the Kotlin/JVM bindings, with the same names, so Android code written against `perseverus_sdk.kt` compiles unchanged once that file is replaced by these. That covers `Perseverus.connect`, `analyzeInputs`, the `…Async` suspend functions, `PerseverusTransport` and `PerseverusException`.
+
+**Also needed:** macOS with Xcode, for the iOS libraries. On Linux or Windows the script generates the sources only, which is enough for Android and JVM.
+
+```bash
+scripts/build-kmp.sh                # output in build/kmp
+```
+
+Output (also in the release as `perseverus-sdk-kmp-<tag>.zip`, under `kmp/`):
+```
+build/kmp/kotlin/commonMain/kotlin/com/btcmedusa/perseverus/perseverus_sdk.common.kt    the API (expect declarations)
+build/kmp/kotlin/androidMain/kotlin/com/btcmedusa/perseverus/perseverus_sdk.android.kt  Android (JNA)
+build/kmp/kotlin/jvmMain/kotlin/com/btcmedusa/perseverus/perseverus_sdk.jvm.kt          desktop JVM (JNA)
+build/kmp/kotlin/nativeMain/kotlin/com/btcmedusa/perseverus/perseverus_sdk.native.kt    every iOS target (cinterop)
+build/kmp/cinterop/perseverus_sdk.def                  cinterop definition
+build/kmp/cinterop/headers/perseverus_sdk.h            the C header it reads
+build/kmp/native/iosArm64/libperseverus_sdk.a          iPhone and iPad
+build/kmp/native/iosSimulatorArm64/libperseverus_sdk.a simulator on Apple-silicon Macs
+build/kmp/native/iosX64/libperseverus_sdk.a            simulator on Intel Macs
+```
+
+Android and the desktop JVM still load the shared library `perseverus_sdk`: take `jniLibs/` from the Android release zip (or `scripts/build-android.sh`) and `jna/` from the JVM zip, as in the sections above. The `.a` files are only for Kotlin/Native.
+
+**Add to your shared module's `build.gradle.kts`.** In this example the release zip is unzipped at `third_party/perseverus-sdk-kmp`, so that folder holds `kotlin/`, `cinterop/` and `native/`:
+
+```kotlin
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+
+val perseverus = rootProject.file("third_party/perseverus-sdk-kmp")
+
+kotlin {
+    // The generated code declares expect/actual classes.
+    compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
+
+    androidTarget()
+    jvm()
+    iosArm64()
+    iosSimulatorArm64()
+    iosX64()
+
+    // The C side for Kotlin/Native. The .def lists libperseverus_sdk.a under
+    // staticLibraries, so the Rust library goes inside the cinterop klib and
+    // the iOS app links nothing by hand. Each target gets its own library folder.
+    targets.withType<KotlinNativeTarget>().configureEach {
+        val target = name
+        compilations.getByName("main").cinterops.create("perseverus_sdk") {
+            definitionFile.set(perseverus.resolve("cinterop/perseverus_sdk.def"))
+            packageName("perseverus_sdk.cinterop")      // the generated code imports this package
+            includeDirs(perseverus.resolve("cinterop/headers"))
+            extraOpts("-libraryPath", perseverus.resolve("native/$target").path)
+        }
+    }
+
+    sourceSets {
+        commonMain {
+            kotlin.srcDir(perseverus.resolve("kotlin/commonMain/kotlin"))
+            dependencies {
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+                implementation("org.jetbrains.kotlinx:atomicfu:0.29.0")
+                implementation("com.squareup.okio:okio:3.16.0")
+            }
+        }
+        androidMain {
+            kotlin.srcDir(perseverus.resolve("kotlin/androidMain/kotlin"))
+            dependencies {
+                implementation("net.java.dev.jna:jna:5.17.0@aar")
+                implementation("androidx.annotation:annotation:1.9.1")
+            }
+        }
+        jvmMain {
+            kotlin.srcDir(perseverus.resolve("kotlin/jvmMain/kotlin"))
+            dependencies { implementation("net.java.dev.jna:jna:5.17.0") }
+        }
+        // iosMain and the per-target iOS source sets sit under nativeMain in
+        // Kotlin's default hierarchy, so this covers all three iOS targets.
+        nativeMain {
+            kotlin.srcDir(perseverus.resolve("kotlin/nativeMain/kotlin"))
+        }
+    }
+}
+```
+
+If your project has only some of these targets, leave out the matching source-set lines; `commonMain` and one platform's file are always needed together. If Android code already uses `perseverus_sdk.kt` from the Kotlin/JVM bindings, remove that file: it declares the same classes, so keeping both is a compile error. The R8/ProGuard rules in [Android](#android) still apply.
+
+**Then, from common code:**
+
+```kotlin
+// commonMain: the same code runs on Android and iOS.
+suspend fun openMedusa(dataDir: String, provingKeyPath: String, tor: PerseverusTransport): Perseverus =
+    connectAsync(
+        Config(
+            endpoint = "http://<the production .onion>",
+            dataDir = dataDir,
+            transport = Transport.Custom(tor),     // your Tor client, written once in Kotlin
+            expectedServerPubkey = null,
+            provingKeyPath = provingKeyPath,
+        )
+    )
+```
+
+On iOS, bundle `pk.bin` as a resource and pass its path, as on Android. A `PerseverusTransport` written in common code works on iOS too: the SDK calls `send` from its own threads, so keep any state in it thread-safe.
+
+**What's tested.** `sdk/examples/kotlin-multiplatform` is a small KMP project wired exactly as above. Its tests live in `commonTest`, so the same code runs on the JVM and on an iOS simulator: connect over a Kotlin transport, the Direct and pinned-key refusals, balance, packs and purchases, an empty analysis, the suspend calls, and `checkTransportAsync` with 8 circuits, which calls the Kotlin transport from 8 SDK threads at once. CI runs them on every push and also links the test binaries for `iosArm64` and `iosX64`. Locally:
+
+```bash
+cd sdk/examples/kotlin-multiplatform
+./gradlew jvmTest                    # any OS
+./gradlew iosSimulatorArm64Test      # macOS with Xcode
+```
 
 ## Desktop JVM (and the sample)
 

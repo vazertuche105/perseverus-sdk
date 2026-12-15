@@ -58,7 +58,10 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir(sdk.resolve("kotlin/commonMain"))
-            dependencies { implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0") }
+            dependencies {
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+                implementation("org.jetbrains.kotlinx:atomicfu:0.29.0")   // used by the JVM, Android and native code
+            }
         }
         jvmMain {
             kotlin.srcDir(sdk.resolve("kotlin/jvmMain"))
@@ -73,7 +76,6 @@ kotlin {
         }
         nativeMain {
             kotlin.srcDir(sdk.resolve("kotlin/nativeMain"))
-            dependencies { implementation("org.jetbrains.kotlinx:atomicfu:0.29.0") }
         }
     }
 }

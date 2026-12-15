@@ -53,7 +53,7 @@ jobs:
           }
       # The iOS job also builds the Kotlin Multiplatform package and tests it
       # with Blueberry's Kotlin/AGP/Gradle versions: JVM and iOS simulator.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: matrix.platform == 'ios'
         with:
           distribution: temurin

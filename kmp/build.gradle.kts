@@ -45,6 +45,8 @@ kotlin {
             kotlin.srcDir(sdk.resolve("kotlin/commonMain"))
             dependencies {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+                // The generated JVM, Android and native code all use atomicfu.
+                implementation("org.jetbrains.kotlinx:atomicfu:0.29.0")
             }
         }
         jvmMain {
@@ -62,9 +64,6 @@ kotlin {
         }
         nativeMain {
             kotlin.srcDir(sdk.resolve("kotlin/nativeMain"))
-            dependencies {
-                implementation("org.jetbrains.kotlinx:atomicfu:0.29.0")
-            }
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

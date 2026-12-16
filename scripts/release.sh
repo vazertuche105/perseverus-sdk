@@ -172,6 +172,15 @@ kmp)
     test -d "$work/$set/kotlin" || { echo "the generator wrote no $set" >&2; exit 1; }
     cp -R "$work/$set/kotlin" "$K/kotlin/$set"
   done
+  # Kotlin 2.4 rejects the generator's @Throws on overriding members when it
+  # compiles nativeMain on its own (compileNativeMainKotlinMetadata, part of
+  # assemble/build: "Member overrides different '@Throws' filter"), although
+  # every iOS target compiles and passes its tests. Suppress that one check in
+  # the generated iOS file, so integrators need no extra Gradle settings.
+  native="$K/kotlin/nativeMain/com/btcmedusa/perseverus/perseverus_sdk.native.kt"
+  grep -q '^@file:Suppress("RemoveRedundantBackticks")$' "$native" || { echo "unexpected header in $native" >&2; exit 1; }
+  sed -i.bak 's/^@file:Suppress("RemoveRedundantBackticks")$/@file:Suppress("RemoveRedundantBackticks", "INCOMPATIBLE_THROWS_OVERRIDE")/' "$native"
+  rm -f "$native.bak"
   cp "$work/nativeInterop/cinterop/headers/perseverus_sdk/perseverus_sdk.h" "$K/cinterop/headers/"
   cat > "$K/cinterop/perseverus_sdk.def" <<'DEF'
 headers = perseverus_sdk.h

@@ -8,7 +8,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['scripts/release.sh', '.github/workflows/release.yml']
+    paths: ['scripts/release.sh', '.github/workflows/release.yml', 'kmp/**', 'sdk/uniffi-kmp.toml']
   workflow_dispatch:
 
 permissions:
@@ -51,6 +51,34 @@ jobs:
             echo "::error title=release build failed::$(tail -n 40 build.log | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"
             exit 1
           }
+      # The iOS job also builds the Kotlin Multiplatform package and tests it
+      # with Blueberry's Kotlin/AGP/Gradle versions: JVM and iOS simulator.
+      - uses: actions/setup-java@v5
+        if: matrix.platform == 'ios'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Kotlin Multiplatform package
+        if: matrix.platform == 'ios'
+        shell: bash
+        run: |
+          set -o pipefail
+          scripts/release.sh kmp dist 2>&1 | tee kmp.log || {
+            echo "::error title=kmp package failed::$(tail -n 40 kmp.log | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"
+            exit 1
+          }
+          cd kmp
+          ./gradlew --no-daemon --stacktrace -PperseverusKmp="$PWD/../dist/kmp" -PperseverusHostLib="$PWD/../target/release" \
+            jvmTest iosSimulatorArm64Test assemble 2>&1 | tee ../gradle.log || {
+            echo "::error title=kmp check failed::$(grep -E '^e: |FAILED|What went wrong|Caused by|> ' ../gradle.log | head -n 40 | awk '{gsub(/%/,"%25"); gsub(/\r/,""); printf "%s%%0A", $0}')"
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.platform == 'ios'
+        with:
+          name: kmp-test-reports
+          path: kmp/build/reports
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}
@@ -96,6 +124,7 @@ jobs:
           done
 
           (cd stage && zip -qr ../out/perseverus-sdk-android-$TAG.zip android && zip -qr ../out/perseverus-sdk-jvm-$TAG.zip jvm)
+          (cd parts/release-ios-*/ && zip -qr "$OLDPWD/out/perseverus-sdk-kmp-$TAG.zip" kmp)
           cp parts/release-ios-*/ios/PerseverusSDKFFI.xcframework.zip out/
           cp parts/release-ios-*/ios/PerseverusSDK-swiftpm.zip out/
           cp parts/release-ios-*/ios/perseverus_sdk.swift out/
@@ -123,6 +152,7 @@ jobs:
           |---|---|
           | \`perseverus-sdk-android-${TAG}.zip\` | \`jniLibs/\` for arm64-v8a, armeabi-v7a, x86_64 + Kotlin bindings |
           | \`perseverus-sdk-jvm-${TAG}.zip\` | \`jna/\` for Linux x86-64/aarch64, Windows x86-64, macOS arm64/x86-64 + Kotlin bindings |
+          | \`perseverus-sdk-kmp-${TAG}.zip\` | Kotlin Multiplatform: generated code for common, JVM, Android and iOS (Kotlin/Native), cinterop files, and static libraries for iosArm64, iosSimulatorArm64, iosX64 |
           | \`PerseverusSDKFFI.xcframework.zip\` + \`perseverus_sdk.swift\` | iOS device + simulator (arm64 and x86-64) |
           | \`PerseverusSDK-swiftpm.zip\` | The same as a local Swift package |
           | \`perseverus_sdk.kt\` | Kotlin bindings (Android and JVM) |
